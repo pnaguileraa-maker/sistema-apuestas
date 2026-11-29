@@ -86,15 +86,18 @@ def pronostico_partido(home_id: int, away_id: int, season: int) -> dict | None:
     rol (local/visita), más puntos totales (over/under la línea), para un
     partido puntual. Se muestran los dos equipos siempre — no se elige un
     "favorito" único — para que se pueda evaluar la apuesta de cualquiera
-    de los dos lados. None si a alguno de los dos equipos le falta muestra."""
+    de los dos lados. None solo si a alguno de los dos equipos no tiene
+    ningún partido en su rol; si tiene menos de MIN_PARTIDOS_PERFIL se
+    calcula igual y se marca "muestraChica" para avisarlo en el reporte."""
     perfil_home = perfil_equipo_nba(home_id, season)
     perfil_away = perfil_equipo_nba(away_id, season)
     if perfil_home is None or perfil_away is None:
         return None
 
     casa, visita = perfil_home["home"], perfil_away["away"]
-    if casa is None or visita is None or casa["played"] < MIN_PARTIDOS_PERFIL or visita["played"] < MIN_PARTIDOS_PERFIL:
+    if casa is None or visita is None:
         return None
+    muestra_chica = casa["played"] < MIN_PARTIDOS_PERFIL or visita["played"] < MIN_PARTIDOS_PERFIL
 
     puntos_total_pct = round((casa["overTotalPct"] + visita["overTotalPct"]) / 2, 1)
 
@@ -102,6 +105,8 @@ def pronostico_partido(home_id: int, away_id: int, season: int) -> dict | None:
         "home": {"nombre": perfil_home["teamName"], "moneyline": casa["winPct"], "margen": casa["pointsDiffAvg"]},
         "away": {"nombre": perfil_away["teamName"], "moneyline": visita["winPct"], "margen": visita["pointsDiffAvg"]},
         "puntosTotales": {"linea": LINEA_PUNTOS_TOTALES, "overPct": puntos_total_pct},
+        "muestra": {"home": casa["played"], "away": visita["played"]},
+        "muestraChica": muestra_chica,
     }
 
 

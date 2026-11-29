@@ -15,7 +15,7 @@ from datetime import date
 
 from fpdf import FPDF
 
-from analizar_basquet import mejor_pick_equipo
+from analizar_basquet import MIN_PARTIDOS_PERFIL, mejor_pick_equipo
 from analizar_jugadores_basquet import analizar_impacto_baja, mejores_picks_partido
 
 ETIQUETAS_STAT = {
@@ -137,6 +137,15 @@ def _seccion_partido(pdf: FPDF, partido: dict, season: int, lesionados: dict) ->
 
     pdf.set_font("helvetica", "B", 11)
     pdf.cell(0, 7, _texto_pick_equipo(mejor_pick_equipo(pronostico)), new_x="LMARGIN", new_y="NEXT")
+    if pronostico.get("muestraChica"):
+        muestra = pronostico["muestra"]
+        pdf.set_font("helvetica", "I", 9)
+        pdf.cell(
+            0, 6,
+            f"Ojo, muestra chica: {partido['home']} {muestra['home']} partidos de local, "
+            f"{partido['away']} {muestra['away']} de visita (mínimo recomendado: {MIN_PARTIDOS_PERFIL}).",
+            new_x="LMARGIN", new_y="NEXT",
+        )
     pdf.ln(2)
 
     equipos = [(partido["homeId"], partido["home"]), (partido["awayId"], partido["away"])]
