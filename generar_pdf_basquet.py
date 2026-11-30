@@ -130,6 +130,33 @@ def _filas_impacto_bajas(partido: dict, lesionados: dict, season: int) -> list[l
     return filas
 
 
+def _lineas_ajuste_bajas(partido: dict) -> list[str]:
+    """Una línea por equipo con figuras Out: quiénes faltan y cómo se
+    ajustó (o por qué no se pudo ajustar) su moneyline/hándicap."""
+    lineas = []
+    for lado in ("home", "away"):
+        detalle = partido["pronostico"].get("bajas", {}).get(lado)
+        if not detalle:
+            continue
+        equipo = partido[lado]
+        nombres = ", ".join(f"{f['nombre']} ({f['puntos']:.1f} pts)" for f in detalle["figuras"])
+        if detalle["ajustado"]:
+            sin = detalle["sin"]
+            lado_pron = partido["pronostico"][lado]
+            lineas.append(
+                f"Bajas clave {equipo}: {nombres}. Sin ellos va {sin['winPct']:.0f}% de victorias "
+                f"en {sin['jugados']} partidos -> Moneyline {lado_pron['moneylineBase']:.0f}% a {lado_pron['moneyline']:.0f}%, "
+                f"Hándicap {lado_pron['margenBase']:+.1f} a {lado_pron['margen']:+.1f}."
+            )
+        else:
+            jugados_sin = detalle["sin"]["jugados"] if detalle["sin"] else 0
+            lineas.append(
+                f"ALERTA bajas clave {equipo}: {nombres}. Solo {jugados_sin} partido(s) sin ellos esta temporada, "
+                f"no se puede medir el efecto: el pick no está ajustado, revisar antes de apostar."
+            )
+    return lineas
+
+
 def _seccion_partido(pdf: FPDF, partido: dict, season: int, lesionados: dict) -> None:
     pronostico = partido["pronostico"]
 
@@ -137,6 +164,9 @@ def _seccion_partido(pdf: FPDF, partido: dict, season: int, lesionados: dict) ->
 
     pdf.set_font("helvetica", "B", 11)
     pdf.cell(0, 7, _texto_pick_equipo(mejor_pick_equipo(pronostico)), new_x="LMARGIN", new_y="NEXT")
+    for linea in _lineas_ajuste_bajas(partido):
+        pdf.set_font("helvetica", "I", 9)
+        pdf.multi_cell(0, 5, linea, new_x="LMARGIN", new_y="NEXT")
     if pronostico.get("muestraChica"):
         muestra = pronostico["muestra"]
         pdf.set_font("helvetica", "I", 9)

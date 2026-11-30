@@ -27,6 +27,7 @@ from zoneinfo import ZoneInfo
 import requests
 from dotenv import load_dotenv
 
+from ajuste_bajas_basquet import ajustar_pronostico_por_bajas
 from analizar_basquet import pronostico_partido
 from cargar_temporada_nba import temporada_actual_nba
 from lesionados_nba import obtener_lesionados
@@ -123,6 +124,12 @@ def main() -> None:
 
     partidos, fecha_hoy, season = partidos_de_hoy()
     lesionados = obtener_lesionados()
+
+    # El pick de equipo se ajusta por las figuras Out de cada lado (ver
+    # ajuste_bajas_basquet.py) y se reordena con los valores ajustados.
+    for partido in partidos:
+        ajustar_pronostico_por_bajas(partido, lesionados, season)
+    partidos.sort(key=lambda p: max(p["pronostico"]["home"]["moneyline"], p["pronostico"]["away"]["moneyline"]), reverse=True)
 
     with tempfile.TemporaryDirectory() as carpeta_temporal:
         ruta_pdf = f"{carpeta_temporal}/pronosticos_nba_{fecha_hoy}.pdf"
