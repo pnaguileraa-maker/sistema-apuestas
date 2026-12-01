@@ -2,14 +2,18 @@ name: Reporte diario de Telegram (NBA)
 
 on:
   schedule:
-    # 20:17 UTC = 17:17 en Chile (UTC-3) = 15:17 ET. GitHub atrasa los
-    # workflows programados (sobre todo los de minuto :00), a veces varias
-    # horas: se programa ~2h antes de las 19:00 Chile y en un minuto poco
-    # usado para tener el reporte en mano a esa hora. Las bajas de ESPN se
-    # consultan en vivo al correr; si hace falta un reporte más fresco, se
-    # puede lanzar a mano (workflow_dispatch).
-    - cron: "17 20 * * *"
+    # Cada 15 min entre 21:00 y 23:45 UTC (18:00-20:45 Chile en verano,
+    # 16:00-18:45 ET en invierno de EEUU). Minutos :07/:22/:37/:52 para esquivar
+    # la cola de la hora en punto. NO se envía en cada corrida: control_envio_nba.py
+    # deja pasar UNA sola por día, la primera después de las 17:15 ET
+    # (injury report oficial de la NBA publicado = bajas confirmadas).
+    # Las demás terminan en segundos sin hacer nada.
+    - cron: "7,22,37,52 21-23 * * *"
   workflow_dispatch: {}
+
+concurrency:
+  group: reporte-nba
+  cancel-in-progress: false
 
 jobs:
   enviar-reporte-nba:
@@ -21,27 +25,36 @@ jobs:
       - name: Descargar el repo
         uses: actions/checkout@v4
 
+      - name: ¿Toca enviar? (bajas confirmadas y aún sin enviar hoy)
+        id: control
+        run: python3 control_envio_nba.py >> "$GITHUB_OUTPUT"
+
       - name: Preparar Python
+        if: steps.control.outputs.enviar == 'true'
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
       - name: Instalar dependencias
+        if: steps.control.outputs.enviar == 'true'
         run: pip install -r requirements.txt
 
       # NBA usa API-Basketball (liga id 12), mismo API_FOOTBALL_KEY que el
       # fútbol (api-sports.io comparte una sola key por cuenta).
       - name: Actualizar partidos y equipos NBA
+        if: steps.control.outputs.enviar == 'true'
         env:
           API_FOOTBALL_KEY: ${{ secrets.API_FOOTBALL_KEY }}
         run: python cargar_temporada_nba.py
 
       - name: Actualizar estadísticas de jugadores NBA
+        if: steps.control.outputs.enviar == 'true'
         env:
           API_FOOTBALL_KEY: ${{ secrets.API_FOOTBALL_KEY }}
         run: python actualizar_estadisticas_jugadores_nba.py
 
       - name: Enviar el reporte NBA a Telegram
+        if: steps.control.outputs.enviar == 'true'
         env:
           API_FOOTBALL_KEY: ${{ secrets.API_FOOTBALL_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -49,9 +62,17 @@ jobs:
         run: python enviar_telegram_basquet.py
 
       - name: Guardar apuestas.db actualizada en el repo
+        if: steps.control.outputs.enviar == 'true'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
+          # Solo el envío programado marca la jornada como enviada: un envío
+          # manual (ej. pedido antes de hora) no bloquea el de bajas confirmadas.
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            echo "${{ steps.control.outputs.jornada }}" > ultimo_envio_nba.txt
+          fi
           git add apuestas.db
+          [ -f ultimo_envio_nba.txt ] && git add ultimo_envio_nba.txt
           git diff --cached --quiet || git commit -m "chore: actualizar datos NBA"
-          git push
+          # Si otro workflow (fútbol) empujó entre medio, rebasar y reintentar.
+          git push || (git pull --rebase -X theirs origin main && git push)

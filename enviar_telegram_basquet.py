@@ -114,7 +114,9 @@ def enviar_documento_telegram(ruta_archivo: str, caption: str = "") -> None:
             timeout=30,
         )
     if respuesta.status_code != 200:
-        print(f"Error al enviar el PDF a Telegram: {respuesta.status_code} - {respuesta.text}")
+        # Falla el workflow para que no se marque la jornada como enviada y
+        # la siguiente corrida programada lo reintente.
+        raise SystemExit(f"Error al enviar el PDF a Telegram: {respuesta.status_code} - {respuesta.text}")
     else:
         print("PDF enviado correctamente a Telegram.")
 
