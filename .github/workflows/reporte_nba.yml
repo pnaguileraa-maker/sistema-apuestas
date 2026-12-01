@@ -2,15 +2,13 @@ name: Reporte diario de Telegram (NBA)
 
 on:
   schedule:
-    # 22:00 UTC = 19:00 en Chile con horario de verano (UTC-3) = 17:00 ET
-    # (UTC-5, invierno en EEUU) — coincide con el horario en que la NBA
-    # publica oficialmente el injury report del día (5pm ET), así que
-    # cuando se agregue esa fuente de datos el horario ya va a estar listo
-    # para aprovecharla. Deja ~2h de margen antes de los partidos típicos
-    # (7pm ET en adelante); los pocos que arrancan más temprano (domingos
-    # ~13:00 ET / feriados) quedan sin aviso previo, aceptado a cambio de
-    # tener la info de equipos/jugadores más fresca el resto de los días.
-    - cron: "0 22 * * *"
+    # 20:17 UTC = 17:17 en Chile (UTC-3) = 15:17 ET. GitHub atrasa los
+    # workflows programados (sobre todo los de minuto :00), a veces varias
+    # horas: se programa ~2h antes de las 19:00 Chile y en un minuto poco
+    # usado para tener el reporte en mano a esa hora. Las bajas de ESPN se
+    # consultan en vivo al correr; si hace falta un reporte más fresco, se
+    # puede lanzar a mano (workflow_dispatch).
+    - cron: "17 20 * * *"
   workflow_dispatch: {}
 
 jobs:
