@@ -20,7 +20,8 @@ Ejecutar manualmente:
 import os
 import sys
 import tempfile
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import requests
 from dotenv import load_dotenv
@@ -36,7 +37,8 @@ BOT_TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
 CHAT_ID = os.environ["TELEGRAM_CHAT_ID"]
 TELEGRAM_API_BASE = f"https://api.telegram.org/bot{BOT_TOKEN}"
 
-MAX_PARTIDOS = 20
+MAX_PARTIDOS = 60  # tope alto: la idea es cubrir todas las ligas configuradas
+ZONA_CHILE = ZoneInfo("America/Santiago")
 
 DIAS_ES = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
 MESES_ES = [
@@ -51,13 +53,29 @@ def formatear_fecha(fecha_iso: str) -> str:
 
 
 def partidos_de_manana() -> tuple[list[dict], str]:
-    manana = (date.today() + timedelta(days=1)).isoformat()
+    """Partidos de la fecha del reporte, en hora de CHILE (quien lo lee).
+
+    Por defecto es MAÑANA en Chile; con la variable de entorno
+    FECHA_REPORTE=YYYY-MM-DD se puede pedir otro día (ej. el de hoy).
+    Las fechas de la base están en UTC, así que se consulta un rango de
+    dos días UTC y se filtra por la fecha local de Chile de cada partido
+    (un partido a las 21:30 de Chile ya es el día siguiente en UTC)."""
+    fecha_env = os.environ.get("FECHA_REPORTE", "").strip()
+    if fecha_env:
+        dia = date.fromisoformat(fecha_env)
+    else:
+        dia = datetime.now(ZONA_CHILE).date() + timedelta(days=1)
+    manana = dia.isoformat()
     partidos = []
 
     for liga in COMPETICIONES:
         league_id = liga["id"]
         season = temporada_por_defecto(league_id)
-        filas = partidos_calendario(season, league_id, manana, manana)
+        filas = [
+            fila
+            for fila in partidos_calendario(season, league_id, manana, (dia + timedelta(days=1)).isoformat())
+            if datetime.fromisoformat(fila[1]).astimezone(ZONA_CHILE).date() == dia
+        ]
 
         for (
             _fixture_id, _fecha, _status, home_id, home_name, _home_logo,
@@ -90,7 +108,7 @@ def enviar_documento_telegram(ruta_archivo: str, caption: str = "") -> None:
             timeout=30,
         )
     if respuesta.status_code != 200:
-        print(f"Error al enviar el PDF a Telegram: {respuesta.status_code} - {respuesta.text}")
+        raise SystemExit(f"Error al enviar el PDF a Telegram: {respuesta.status_code} - {respuesta.text}")
     else:
         print("PDF enviado correctamente a Telegram.")
 

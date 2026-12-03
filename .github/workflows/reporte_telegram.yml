@@ -7,7 +7,12 @@ on:
     # las 20:00 local hasta que se ajuste el cron a mano — GitHub Actions no
     # sigue zonas horarias con DST, solo UTC fijo.
     - cron: "0 0 * * *"
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      fecha:
+        description: "Fecha del reporte (YYYY-MM-DD, hora Chile). Vacío = mañana."
+        required: false
+        default: ""
 
 jobs:
   enviar-reporte:
@@ -36,6 +41,7 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          FECHA_REPORTE: ${{ github.event.inputs.fecha }}
         run: python enviar_telegram_futbol.py
 
       - name: Guardar apuestas.db actualizada en el repo
