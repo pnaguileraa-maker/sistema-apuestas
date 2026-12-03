@@ -213,7 +213,7 @@ def generar_pdf(ruta: str, partidos: list[dict], fecha_manana: str) -> str:
     pdf.add_page()
 
     pdf.set_font("helvetica", "B", 18)
-    pdf.cell(0, 12, "Pronósticos de fútbol para mañana", new_x="LMARGIN", new_y="NEXT")
+    pdf.cell(0, 12, "Pronósticos de fútbol", new_x="LMARGIN", new_y="NEXT")
     pdf.set_font("helvetica", "", 11)
     pdf.cell(0, 8, formatear_fecha(fecha_manana), new_x="LMARGIN", new_y="NEXT")
     pdf.set_font("helvetica", "I", 9)
@@ -223,7 +223,7 @@ def generar_pdf(ruta: str, partidos: list[dict], fecha_manana: str) -> str:
 
     if not partidos:
         pdf.set_font("helvetica", "", 11)
-        pdf.cell(0, 8, "No encontramos partidos de fútbol con datos suficientes para mañana.")
+        pdf.cell(0, 8, "No encontramos partidos de fútbol con datos suficientes para esta fecha.")
         pdf.output(ruta)
         return ruta
 
