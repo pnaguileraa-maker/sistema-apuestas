@@ -56,6 +56,25 @@ COMPETICIONES = [
     {"id": 262, "nombre": "Liga MX"},
     {"id": 253, "nombre": "MLS"},
     {"id": 307, "nombre": "Saudi Pro League"},
+    # Agregadas el 2026-12-03 para tener más opciones entre semana
+    # (jueves con pocas ligas top): ligas con partidos ese día y con
+    # historial propio de la temporada (las copas no sirven al modelo,
+    # que usa el historial del equipo DENTRO de la misma competición).
+    {"id": 18, "nombre": "AFC Champions League Two"},
+    {"id": 369, "nombre": "Uzbekistán Super League"},
+    {"id": 318, "nombre": "Chipre 1. Division"},
+    {"id": 301, "nombre": "Emiratos Árabes Pro League"},
+    {"id": 305, "nombre": "Qatar Stars League"},
+    {"id": 383, "nombre": "Israel Ligat Ha'al"},
+    {"id": 344, "nombre": "Bolivia Primera División"},
+    {"id": 268, "nombre": "Uruguay Primera División"},
+    {"id": 252, "nombre": "Paraguay División Profesional"},
+    {"id": 210, "nombre": "Croacia HNL"},
+    {"id": 271, "nombre": "Hungría NB I"},
+    {"id": 172, "nombre": "Bulgaria First League"},
+    {"id": 373, "nombre": "Eslovenia 1. SNL"},
+    {"id": 310, "nombre": "Albania Superliga"},
+    {"id": 290, "nombre": "Irán Persian Gulf Pro League"},
 ]
 NOMBRE_LIGA = {c["id"]: c["nombre"] for c in COMPETICIONES}
 
