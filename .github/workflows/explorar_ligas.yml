@@ -1,0 +1,21 @@
+name: Explorar ligas por fecha
+
+on:
+  workflow_dispatch:
+    inputs:
+      fecha:
+        description: "Fecha (YYYY-MM-DD, hora Chile)"
+        required: true
+
+jobs:
+  listar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - env:
+          API_FOOTBALL_KEY: ${{ secrets.API_FOOTBALL_KEY }}
+        run: python herramientas/ligas_por_fecha.py "${{ github.event.inputs.fecha }}"
