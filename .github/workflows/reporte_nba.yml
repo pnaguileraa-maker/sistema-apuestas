@@ -1,14 +1,9 @@
 name: Reporte diario de Telegram (NBA)
 
 on:
-  schedule:
-    # Cada 15 min entre 21:00 y 23:45 UTC (18:00-20:45 Chile en verano,
-    # 16:00-18:45 ET en invierno de EEUU). Minutos :07/:22/:37/:52 para esquivar
-    # la cola de la hora en punto. NO se envía en cada corrida: control_envio_nba.py
-    # deja pasar UNA sola por día, la primera después de las 17:15 ET
-    # (injury report oficial de la NBA publicado = bajas confirmadas).
-    # Las demás terminan en segundos sin hacer nada.
-    - cron: "7,22,37,52 21-23 * * *"
+  # Sin cron de GitHub: sus corridas programadas se atrasaban horas o no
+  # corrían. El envío diario lo dispara una tarea programada externa a las
+  # 19:20 de Chile (después del injury report oficial de la NBA, 5pm ET).
   workflow_dispatch: {}
 
 concurrency:
