@@ -29,6 +29,7 @@ from dotenv import load_dotenv
 
 from ajuste_bajas_basquet import ajustar_pronostico_por_bajas
 from analizar_basquet import pronostico_partido
+from calendario_espn_nba import partidos_espn_del_dia
 from cargar_temporada_nba import temporada_actual_nba
 from lesionados_nba import obtener_lesionados
 
@@ -78,12 +79,28 @@ def partidos_de_hoy() -> tuple[list[dict], str, int]:
         """,
         (season, hoy, (hoy_et + timedelta(days=1)).isoformat()),
     ).fetchall()
+    ids_por_nombre = dict(conn.execute("SELECT name, id FROM nba_teams").fetchall())
     conn.close()
     filas = [
         (game_id, home_id, home_name, away_id, away_name)
         for game_id, fecha, home_id, home_name, away_id, away_name in filas
         if datetime.fromisoformat(fecha).astimezone(ZONA_NBA).date() == hoy_et
     ]
+
+    # Respaldo ESPN: suma los partidos de hoy que API-Basketball no trae
+    # (ej. eliminación directa de la NBA Cup). Se cruza por equipo para no
+    # duplicar los que ya están en la base.
+    equipos_ya_incluidos = {f[1] for f in filas} | {f[3] for f in filas}
+    for home_name, away_name in partidos_espn_del_dia(hoy):
+        home_id, away_id = ids_por_nombre.get(home_name), ids_por_nombre.get(away_name)
+        if home_id is None or away_id is None:
+            print(f"Equipo ESPN sin equivalente en nba_teams: {away_name} @ {home_name}")
+            continue
+        if home_id in equipos_ya_incluidos or away_id in equipos_ya_incluidos:
+            continue
+        print(f"Agregado desde ESPN (no estaba en la base): {away_name} @ {home_name}")
+        filas.append((None, home_id, home_name, away_id, away_name))
+        equipos_ya_incluidos |= {home_id, away_id}
 
     partidos = []
     for _game_id, home_id, home_name, away_id, away_name in filas:
