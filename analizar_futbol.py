@@ -23,7 +23,14 @@ import os
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from backend.app import _filas_equipo_en_rol, _filas_h2h, elegir_top_mercados, ETIQUETA_MERCADO
+from backend.app import (
+    COMPETICIONES,
+    ETIQUETA_MERCADO,
+    LIGAS_INTERNACIONALES,
+    _filas_equipo_en_rol,
+    _filas_h2h,
+    elegir_top_mercados,
+)
 
 MIN_PARTIDOS_ROL = 5  # muestra mínima para confiar en un perfil de equipo en su rol
 FACTOR_LINEA = 0.85  # mismo criterio que en NBA: línea con margen real bajo el promedio
@@ -143,11 +150,18 @@ def _goles_por_tiempo(team_id: int, season: int, league_id: int, es_local: bool)
     }
 
 
-def _total_por_tiempo_partido(home_id: int, away_id: int, season: int, league_id: int) -> dict:
+def _total_por_tiempo_partido(
+    home_id: int, away_id: int, ctx_home: tuple[int, int], ctx_away: tuple[int, int]
+) -> dict:
     """Línea/% de goles TOTALES del partido (ambos equipos sumados) por
     tiempo, combinando el historial del local en casa + visitante afuera
     — mismo criterio "global" que usa construir_rachas en backend/app.py
-    para los mercados totales de goles/córners/tarjetas/tiros."""
+    para los mercados totales de goles/córners/tarjetas/tiros.
+
+    ctx_home / ctx_away son (season, league_id) de cada equipo: en un
+    partido de liga son iguales; en uno de copa, cada equipo usa su liga."""
+    season_home, league_home = ctx_home
+    season_away, league_away = ctx_away
     conn = sqlite3.connect("apuestas.db")
     filas_home = conn.execute(
         """
@@ -156,7 +170,7 @@ def _total_por_tiempo_partido(home_id: int, away_id: int, season: int, league_id
         WHERE league_id = ? AND season = ? AND home_team_id = ?
           AND home_goals_ht IS NOT NULL AND away_goals_ht IS NOT NULL
         """,
-        (league_id, season, home_id),
+        (league_home, season_home, home_id),
     ).fetchall()
     filas_away = conn.execute(
         """
@@ -165,7 +179,7 @@ def _total_por_tiempo_partido(home_id: int, away_id: int, season: int, league_id
         WHERE league_id = ? AND season = ? AND away_team_id = ?
           AND home_goals_ht IS NOT NULL AND away_goals_ht IS NOT NULL
         """,
-        (league_id, season, away_id),
+        (league_away, season_away, away_id),
     ).fetchall()
     conn.close()
 
@@ -182,13 +196,58 @@ def _total_por_tiempo_partido(home_id: int, away_id: int, season: int, league_id
     }
 
 
-def pronostico_partido_futbol(home_id: int, away_id: int, season: int, league_id: int) -> dict | None:
+LIGAS_LOCALES = [c["id"] for c in COMPETICIONES if c["id"] not in LIGAS_INTERNACIONALES]
+
+
+def contexto_liga_equipo(team_id: int, es_local: bool) -> tuple[int, int] | None:
+    """(season, league_id) de la liga LOCAL del equipo para pronosticar un
+    partido de copa: la temporada más reciente de una liga configurada
+    (no internacional) donde el equipo tenga al menos MIN_PARTIDOS_ROL
+    partidos jugados en el rol pedido. None si no hay ninguna — p. ej. un
+    equipo de una división que no cargamos —, y ese partido se omite."""
+    columna_rol = "home_team_id" if es_local else "away_team_id"
+    marcadores = ",".join("?" for _ in LIGAS_LOCALES)
+    conn = sqlite3.connect("apuestas.db")
+    fila = conn.execute(
+        f"""
+        SELECT season, league_id
+        FROM matches
+        WHERE {columna_rol} = ? AND league_id IN ({marcadores})
+          AND home_goals IS NOT NULL AND away_goals IS NOT NULL
+        GROUP BY season, league_id
+        HAVING COUNT(*) >= ?
+        ORDER BY season DESC, COUNT(*) DESC
+        LIMIT 1
+        """,
+        (team_id, *LIGAS_LOCALES, MIN_PARTIDOS_ROL),
+    ).fetchone()
+    conn.close()
+    return (fila[0], fila[1]) if fila else None
+
+
+def pronostico_partido_futbol(
+    home_id: int,
+    away_id: int,
+    season: int,
+    league_id: int,
+    ctx_home: tuple[int, int] | None = None,
+    ctx_away: tuple[int, int] | None = None,
+) -> dict | None:
     """Resultado (1X2), hándicap de goles, y mercados totales (goles,
     córners, tarjetas, tiros al arco, con 1er/2do tiempo para goles) +
     por-equipo (córners/tarjetas/tiros) para un partido puntual. None si a
-    alguno de los dos equipos le falta muestra en su rol."""
-    perfil_home = perfil_equipo_rol(home_id, season, league_id, True)
-    perfil_away = perfil_equipo_rol(away_id, season, league_id, False)
+    alguno de los dos equipos le falta muestra en su rol.
+
+    Por defecto ambos equipos se miran en (season, league_id). Para copas,
+    ctx_home / ctx_away = (season, league_id) de la liga local de cada uno
+    (ver contexto_liga_equipo)."""
+    ctx_home = ctx_home or (season, league_id)
+    ctx_away = ctx_away or (season, league_id)
+    season_home, league_home = ctx_home
+    season_away, league_away = ctx_away
+
+    perfil_home = perfil_equipo_rol(home_id, season_home, league_home, True)
+    perfil_away = perfil_equipo_rol(away_id, season_away, league_away, False)
     if perfil_home is None or perfil_away is None:
         return None
 
@@ -202,8 +261,8 @@ def pronostico_partido_futbol(home_id: int, away_id: int, season: int, league_id
 
     handicap_home = round((perfil_home["margen"] - perfil_away["margen"]) / 2, 1)
 
-    filas_home_local = _filas_equipo_en_rol(home_id, season, league_id, True)
-    filas_away_visita = _filas_equipo_en_rol(away_id, season, league_id, False)
+    filas_home_local = _filas_equipo_en_rol(home_id, season_home, league_home, True)
+    filas_away_visita = _filas_equipo_en_rol(away_id, season_away, league_away, False)
     filas_h2h = _filas_h2h(home_id, away_id)
     mercados_totales = elegir_top_mercados(filas_home_local, filas_away_visita, filas_h2h, top=len(ETIQUETA_MERCADO))
 
@@ -211,7 +270,7 @@ def pronostico_partido_futbol(home_id: int, away_id: int, season: int, league_id
         "resultado": {"homePct": p_home, "drawPct": p_draw, "awayPct": p_away},
         "handicapHome": handicap_home,
         "mercadosTotales": mercados_totales,
-        "golesPorTiempoTotal": _total_por_tiempo_partido(home_id, away_id, season, league_id),
-        "home": {"perfil": perfil_home, "golesPorTiempo": _goles_por_tiempo(home_id, season, league_id, True)},
-        "away": {"perfil": perfil_away, "golesPorTiempo": _goles_por_tiempo(away_id, season, league_id, False)},
+        "golesPorTiempoTotal": _total_por_tiempo_partido(home_id, away_id, ctx_home, ctx_away),
+        "home": {"perfil": perfil_home, "golesPorTiempo": _goles_por_tiempo(home_id, season_home, league_home, True)},
+        "away": {"perfil": perfil_away, "golesPorTiempo": _goles_por_tiempo(away_id, season_away, league_away, False)},
     }

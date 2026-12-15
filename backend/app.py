@@ -75,8 +75,42 @@ COMPETICIONES = [
     {"id": 373, "nombre": "Eslovenia 1. SNL"},
     {"id": 310, "nombre": "Albania Superliga"},
     {"id": 290, "nombre": "Irán Persian Gulf Pro League"},
+    # Agregadas el 2026-12-15: resto de Sudamérica y 2ª división saudí.
+    {"id": 239, "nombre": "Colombia Primera A"},
+    {"id": 281, "nombre": "Perú Liga 1"},
+    {"id": 242, "nombre": "Ecuador Liga Pro"},
+    {"id": 299, "nombre": "Venezuela Primera División"},
+    {"id": 308, "nombre": "Arabia Saudita Division 1"},
 ]
-NOMBRE_LIGA = {c["id"]: c["nombre"] for c in COMPETICIONES}
+
+# Competiciones internacionales de COMPETICIONES: no sirven como "liga
+# local" de un equipo para pronosticar sus partidos de copa.
+LIGAS_INTERNACIONALES = {CHAMPIONS_LEAGUE_ID, 18}
+
+# Copas (nacionales e internacionales). Se cargan igual que las ligas,
+# pero su historial propio es muy corto, así que el reporte de fútbol
+# pronostica cada partido de copa con el historial de cada equipo en SU
+# liga local (analizar_futbol.contexto_liga_equipo). No se exponen en
+# /api/competiciones porque el frontend las trataría como ligas.
+COPAS = [
+    {"id": 3, "nombre": "UEFA Europa League"},
+    {"id": 848, "nombre": "UEFA Conference League"},
+    {"id": 45, "nombre": "FA Cup"},
+    {"id": 48, "nombre": "EFL Cup (League Cup)"},
+    {"id": 143, "nombre": "Copa del Rey"},
+    {"id": 137, "nombre": "Coppa Italia"},
+    {"id": 81, "nombre": "DFB Pokal"},
+    {"id": 66, "nombre": "Coupe de France"},
+    {"id": 96, "nombre": "Taça de Portugal"},
+    {"id": 90, "nombre": "KNVB Beker"},
+    {"id": 504, "nombre": "King's Cup (Arabia Saudita)"},
+    {"id": 13, "nombre": "Copa Libertadores"},
+    {"id": 11, "nombre": "Copa Sudamericana"},
+    {"id": 73, "nombre": "Copa do Brasil"},
+    {"id": 130, "nombre": "Copa Argentina"},
+    {"id": 241, "nombre": "Copa Colombia"},
+]
+NOMBRE_LIGA = {c["id"]: c["nombre"] for c in COMPETICIONES + COPAS}
 
 app = Flask(__name__)
 # Dev local: el Angular dev server corre en otro puerto (4200),
