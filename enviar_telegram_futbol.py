@@ -29,7 +29,7 @@ from dotenv import load_dotenv
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from backend.app import COMPETICIONES, COPAS, partidos_calendario, temporada_por_defecto
+from backend.app import COMPETICIONES, COPAS, NOMBRE_LIGA, partidos_calendario, temporada_por_defecto
 from analizar_futbol import contexto_liga_equipo, pronostico_partido_futbol
 
 load_dotenv()
@@ -85,6 +85,7 @@ def partidos_de_manana() -> tuple[list[dict], str]:
             _fixture_id, _fecha, _status, home_id, home_name, _home_logo,
             away_id, away_name, _away_logo, _home_goals, _away_goals,
         ) in filas:
+            aviso = None
             if es_copa:
                 # En copa cada equipo se mira con su historial en su liga
                 # local; si alguno no tiene liga cargada, se omite.
@@ -96,6 +97,13 @@ def partidos_de_manana() -> tuple[list[dict], str]:
                 pronostico = pronostico_partido_futbol(
                     home_id, away_id, season, league_id, ctx_home=ctx_home, ctx_away=ctx_away
                 )
+                if ctx_home[1] != ctx_away[1]:
+                    aviso = (
+                        f"Equipos de ligas distintas: {home_name} con datos de "
+                        f"{NOMBRE_LIGA.get(ctx_home[1], ctx_home[1])}, {away_name} con datos de "
+                        f"{NOMBRE_LIGA.get(ctx_away[1], ctx_away[1])}. Las cifras no son comparables "
+                        "entre sí: tomar con cautela."
+                    )
             else:
                 pronostico = pronostico_partido_futbol(home_id, away_id, season, league_id)
             if pronostico is None:
@@ -108,6 +116,7 @@ def partidos_de_manana() -> tuple[list[dict], str]:
                     "away": away_name,
                     "pronostico": pronostico,
                     "mejorProbabilidad": mejor_prob,
+                    "aviso": aviso,
                 }
             )
 

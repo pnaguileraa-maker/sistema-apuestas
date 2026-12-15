@@ -189,6 +189,12 @@ def _seccion_partido(pdf: FPDF, partido: dict) -> None:
 
     _titulo(pdf, f"{partido['liga']} - {partido['home']} vs {partido['away']}")
 
+    if partido.get("aviso"):
+        pdf.set_font("helvetica", "I", 9)
+        pdf.set_text_color(180, 60, 0)
+        pdf.multi_cell(0, 5, partido["aviso"], new_x="LMARGIN", new_y="NEXT")
+        pdf.set_text_color(0, 0, 0)
+
     pdf.set_font("helvetica", "B", 10)
     pdf.multi_cell(0, 6, _texto_resultado(partido), new_x="LMARGIN", new_y="NEXT")
     pdf.ln(1)

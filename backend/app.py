@@ -81,6 +81,16 @@ COMPETICIONES = [
     {"id": 242, "nombre": "Ecuador Liga Pro"},
     {"id": 299, "nombre": "Venezuela Primera División"},
     {"id": 308, "nombre": "Arabia Saudita Division 1"},
+    # Segundas divisiones europeas (y la 3ª española): sobre todo para
+    # tener la liga local de los equipos chicos que juegan las copas.
+    {"id": 40, "nombre": "Championship (Inglaterra)"},
+    {"id": 41, "nombre": "League One (Inglaterra)"},
+    {"id": 141, "nombre": "Segunda División (España)"},
+    {"id": 435, "nombre": "Primera Federación (España) Grupo 1"},
+    {"id": 436, "nombre": "Primera Federación (España) Grupo 2"},
+    {"id": 136, "nombre": "Serie B (Italia)"},
+    {"id": 79, "nombre": "2. Bundesliga"},
+    {"id": 62, "nombre": "Ligue 2"},
 ]
 
 # Competiciones internacionales de COMPETICIONES: no sirven como "liga
