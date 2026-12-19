@@ -13,7 +13,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install requests pdfplumber
-      - run: python herramientas/sonda_injury.py > salida_sonda.txt 2>&1 || true
+      - run: python esperar_injury_report_nba.py --una-vez > salida_sonda.txt 2>&1 || true
       - run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
