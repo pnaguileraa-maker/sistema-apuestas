@@ -219,8 +219,8 @@ def _seccion_revision(pdf: FPDF, revision: dict | None) -> None:
     pdf.set_font("helvetica", "B", 10)
     pdf.multi_cell(
         0, 5.5,
-        f"Ganadores: {revision['aciertos']} de {revision['partidos']} ({por_nivel}). "
-        f"Totales con lean claro: {_tasa(revision['totales'])}.",
+        f"Ganadores: {revision['aciertos']} de {revision['partidos']} ({por_nivel})."
+        + (f" Totales con lean claro: {_tasa(revision['totales'])}." if revision["totales"][1] else ""),
         new_x="LMARGIN", new_y="NEXT",
     )
     if revision["reconstruido"]:
