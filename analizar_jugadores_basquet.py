@@ -20,6 +20,8 @@ Ejecutar manualmente para ver un reporte de candidatos por consola:
 
 import sqlite3
 
+from modelo_nba import inicio_temporada_regular
+
 MIN_PARTIDOS_JUGADOR = 10  # muestra mínima para confiar en un %
 UMBRAL_MOSTRAR_JUGADOR = 60.0  # % mínimo para considerar una selección de prop
 
@@ -51,9 +53,9 @@ def _partidos_jugador(player_id: int, season: int) -> list[sqlite3.Row]:
                s.double_double, s.triple_double
         FROM nba_player_game_stats s
         JOIN nba_games g ON g.id = s.game_id
-        WHERE s.player_id = ? AND g.season = ?
+        WHERE s.player_id = ? AND g.season = ? AND g.date >= ?
         """,
-        (player_id, season),
+        (player_id, season, inicio_temporada_regular(season)),
     ).fetchall()
     conn.close()
     return filas
@@ -225,8 +227,9 @@ def _partidos_con_y_sin(team_id: int, jugador_id: int, season: int) -> tuple[set
             """
             SELECT id FROM nba_games
             WHERE season = ? AND (home_team_id = ? OR away_team_id = ?) AND home_points IS NOT NULL
+              AND date >= ?
             """,
-            (season, team_id, team_id),
+            (season, team_id, team_id, inicio_temporada_regular(season)),
         ).fetchall()
     }
     jugo = {

@@ -28,10 +28,12 @@ import requests
 from dotenv import load_dotenv
 
 from ajuste_bajas_basquet import ajustar_pronostico_por_bajas
-from analizar_basquet import pronostico_partido
+from analizar_basquet import mejor_pick_equipo, pronostico_partido
 from calendario_espn_nba import partidos_espn_del_dia
 from cargar_temporada_nba import temporada_actual_nba
 from lesionados_nba import obtener_lesionados
+from modelo_nba import HistorialLiga, calibrar, partidos_terminados
+from revision_nba import guardar_picks, revisar_jornada
 
 load_dotenv()
 
@@ -53,16 +55,21 @@ def formatear_fecha(fecha_iso: str) -> str:
     return f"{DIAS_ES[fecha.weekday()]} {fecha.day} de {MESES_ES[fecha.month - 1]} de {fecha.year}"
 
 
-def partidos_de_hoy() -> tuple[list[dict], str, int]:
+def _orden_partidos(partidos: list[dict]) -> None:
+    """Primero los picks con mayor probabilidad; los PAREJOS quedan al
+    final, también ordenados de más a menos probable (prioridad)."""
+    partidos.sort(key=lambda p: mejor_pick_equipo(p["pronostico"])["prob"], reverse=True)
+
+
+def partidos_de_hoy() -> tuple[list[dict], str, str, dict]:
     """Partidos de la jornada NBA de HOY: todos los que empiezan hoy según
     la hora del Este de EEUU (la fecha oficial de cada partido para la NBA).
     Así entran tanto los de la tarde (ej. 17:00 ET = 19:00 Chile) como los
     de la madrugada en Chile (22:30 ET = 00:30 Chile del día siguiente),
     sin colar los de mañana.
 
-    Antes se filtraba por el día calendario UTC de mañana: eso dejaba
-    afuera los partidos que empiezan antes de las 00:00 UTC y metía los de
-    la tarde del día siguiente."""
+    Devuelve también la calibración del modelo (recalculada con todos los
+    resultados hasta ayer)."""
     season = temporada_actual_nba()
     hoy_et = datetime.now(ZONA_NBA).date()
     hoy = hoy_et.isoformat()
@@ -82,7 +89,7 @@ def partidos_de_hoy() -> tuple[list[dict], str, int]:
     ids_por_nombre = dict(conn.execute("SELECT name, id FROM nba_teams").fetchall())
     conn.close()
     filas = [
-        (game_id, home_id, home_name, away_id, away_name)
+        (game_id, fecha, home_id, home_name, away_id, away_name)
         for game_id, fecha, home_id, home_name, away_id, away_name in filas
         if datetime.fromisoformat(fecha).astimezone(ZONA_NBA).date() == hoy_et
     ]
@@ -90,8 +97,8 @@ def partidos_de_hoy() -> tuple[list[dict], str, int]:
     # Respaldo ESPN: suma los partidos de hoy que API-Basketball no trae
     # (ej. eliminación directa de la NBA Cup). Se cruza por equipo para no
     # duplicar los que ya están en la base.
-    equipos_ya_incluidos = {f[1] for f in filas} | {f[3] for f in filas}
-    for home_name, away_name in partidos_espn_del_dia(hoy):
+    equipos_ya_incluidos = {f[2] for f in filas} | {f[4] for f in filas}
+    for home_name, away_name, inicio in partidos_espn_del_dia(hoy):
         home_id, away_id = ids_por_nombre.get(home_name), ids_por_nombre.get(away_name)
         if home_id is None or away_id is None:
             print(f"Equipo ESPN sin equivalente en nba_teams: {away_name} @ {home_name}")
@@ -99,17 +106,22 @@ def partidos_de_hoy() -> tuple[list[dict], str, int]:
         if home_id in equipos_ya_incluidos or away_id in equipos_ya_incluidos:
             continue
         print(f"Agregado desde ESPN (no estaba en la base): {away_name} @ {home_name}")
-        filas.append((None, home_id, home_name, away_id, away_name))
+        filas.append((None, inicio, home_id, home_name, away_id, away_name))
         equipos_ya_incluidos |= {home_id, away_id}
 
+    calibracion = calibrar(season)
+    historial = HistorialLiga.desde_partidos(partidos_terminados(season))
+
     partidos = []
-    for _game_id, home_id, home_name, away_id, away_name in filas:
-        pronostico = pronostico_partido(home_id, away_id, season)
+    for game_id, inicio, home_id, home_name, away_id, away_name in filas:
+        pronostico = pronostico_partido(home_id, away_id, season, historial, calibracion["sigma"])
         if pronostico is None:
             print(f"Sin pronóstico (faltan datos): {away_name} @ {home_name}")
             continue
         partidos.append(
             {
+                "gameId": game_id,
+                "inicio": inicio,
                 "home": home_name,
                 "away": away_name,
                 "homeId": home_id,
@@ -118,8 +130,8 @@ def partidos_de_hoy() -> tuple[list[dict], str, int]:
             }
         )
 
-    partidos.sort(key=lambda p: max(p["pronostico"]["home"]["moneyline"], p["pronostico"]["away"]["moneyline"]), reverse=True)
-    return partidos, hoy, season
+    _orden_partidos(partidos)
+    return partidos, hoy, season, calibracion
 
 
 def enviar_documento_telegram(ruta_archivo: str, caption: str = "") -> None:
@@ -141,19 +153,26 @@ def enviar_documento_telegram(ruta_archivo: str, caption: str = "") -> None:
 def main() -> None:
     from generar_pdf_basquet import generar_pdf
 
-    partidos, fecha_hoy, season = partidos_de_hoy()
+    partidos, fecha_hoy, season, calibracion = partidos_de_hoy()
     lesionados = obtener_lesionados()
 
     # El pick de equipo se ajusta por las figuras Out de cada lado (ver
     # ajuste_bajas_basquet.py) y se reordena con los valores ajustados.
     for partido in partidos:
         ajustar_pronostico_por_bajas(partido, lesionados, season)
-    partidos.sort(key=lambda p: max(p["pronostico"]["home"]["moneyline"], p["pronostico"]["away"]["moneyline"]), reverse=True)
+    _orden_partidos(partidos)
+
+    # Revisión de ayer: picks vs resultados reales, con el porqué.
+    ayer = (date.fromisoformat(fecha_hoy) - timedelta(days=1)).isoformat()
+    revision = revisar_jornada(ayer, season, ZONA_NBA)
 
     with tempfile.TemporaryDirectory() as carpeta_temporal:
         ruta_pdf = f"{carpeta_temporal}/pronosticos_nba_{fecha_hoy}.pdf"
-        generar_pdf(ruta_pdf, partidos, fecha_hoy, lesionados, season)
+        generar_pdf(ruta_pdf, partidos, fecha_hoy, lesionados, season, calibracion, revision)
         enviar_documento_telegram(ruta_pdf, caption=f"Resumen ejecutivo NBA — {formatear_fecha(fecha_hoy)}")
+
+    # Se guardan los picks enviados para revisarlos mañana.
+    guardar_picks(fecha_hoy, partidos)
 
 
 if __name__ == "__main__":
