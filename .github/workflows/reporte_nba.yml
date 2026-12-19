@@ -13,6 +13,8 @@ concurrency:
 jobs:
   enviar-reporte-nba:
     runs-on: ubuntu-latest
+    # Puede esperar varias horas el injury report oficial completo.
+    timeout-minutes: 330
     permissions:
       contents: write
 
@@ -33,6 +35,12 @@ jobs:
       - name: Instalar dependencias
         if: steps.control.outputs.enviar == 'true'
         run: pip install -r requirements.txt
+
+      # Espera a que todos los equipos que juegan hoy hayan enviado su parte
+      # al injury report oficial de la NBA (o a 30 min del primer partido).
+      - name: Esperar el injury report oficial de la NBA
+        if: steps.control.outputs.enviar == 'true'
+        run: python esperar_injury_report_nba.py
 
       # NBA usa API-Basketball (liga id 12), mismo API_FOOTBALL_KEY que el
       # fútbol (api-sports.io comparte una sola key por cuenta).

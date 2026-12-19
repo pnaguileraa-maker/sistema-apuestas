@@ -14,6 +14,7 @@ Es el ÚNICO formato que se manda por Telegram (ver
 enviar_telegram_basquet.py) — ya no se manda un mensaje de texto aparte.
 """
 
+import os
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
@@ -404,6 +405,23 @@ def generar_pdf(
     pdf.set_font("helvetica", "I", 9)
     pdf.set_font("helvetica", "B", 9)
     pdf.cell(0, 5, "Partidos y marcadores: siempre el LOCAL primero y la VISITA segundo.", new_x="LMARGIN", new_y="NEXT")
+    version_oficial = os.environ.get("INJURY_REPORT_VERSION")
+    pendientes = os.environ.get("INJURY_REPORT_PENDIENTES")
+    if version_oficial:
+        pdf.cell(
+            0, 5,
+            f"Injury report oficial NBA incluido: versión de las {version_oficial}, con todos los equipos de hoy ya informados.",
+            new_x="LMARGIN", new_y="NEXT",
+        )
+    elif pendientes:
+        pdf.set_text_color(190, 0, 0)
+        pdf.multi_cell(
+            0, 5,
+            f"ATENCIÓN: a 30 min del primer partido el injury report oficial seguía incompleto. Faltaban: {pendientes}. "
+            "Las bajas de esos equipos pueden no estar reflejadas.",
+            new_x="LMARGIN", new_y="NEXT",
+        )
+        pdf.set_text_color(0, 0, 0)
     pdf.set_font("helvetica", "I", 9)
     pdf.cell(0, 5, "Probabilidad: cruza a los dos equipos (local/visita, récord general y últimos 10), ajustada por bajas Out confirmadas.", new_x="LMARGIN", new_y="NEXT")
     pdf.cell(0, 5, "Margen esperado: por cuántos puntos debería ganar el pick. Para hándicap conviene cuando la línea de la casa es menor que ese margen.", new_x="LMARGIN", new_y="NEXT")

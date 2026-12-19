@@ -4,3 +4,4 @@ Flask==3.0.3
 Flask-Cors==4.0.1
 anthropic==1.15.0
 fpdf2==2.9.0
+pdfplumber==0.11.4
