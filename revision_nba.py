@@ -271,8 +271,8 @@ def revisar_jornada(fecha_et: str, season: str, zona) -> dict | None:
 
         filas.append(
             {
-                "partido": f"{away} @ {home}",
-                "marcador": f"{away_pts}-{home_pts}",
+                "partido": f"{home} (local) vs {away} (visita)",
+                "marcador": f"{home_pts}-{away_pts}",
                 "pick": pick_nombre,
                 "rival": rival_nombre,
                 "prob": pick["prob"],

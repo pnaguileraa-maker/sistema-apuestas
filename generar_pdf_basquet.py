@@ -160,8 +160,8 @@ def _tasa(datos: dict | tuple | None) -> str:
 
 def _seccion_resumen(pdf: FPDF, partidos: list[dict], calibracion: dict | None) -> None:
     _titulo(pdf, "Resumen de la jornada - ordenado por prioridad")
-    encabezados = ["#", "Chile", "ET", "Partido (visita @ local)", "Pick", "Prob.", "Margen esp.", "Total esp.", "Nivel"]
-    anchos = [9, 16, 14, 72, 38, 17, 24, 41, 42]
+    encabezados = ["#", "Chile", "ET", "LOCAL", "VISITA", "Pick", "Prob.", "Margen esp.", "Total esp.", "Nivel"]
+    anchos = [9, 16, 14, 40, 40, 38, 17, 24, 37, 38]
     pdf.set_font("helvetica", "B", 9)
     pdf.set_fill_color(245, 245, 245)
     for encabezado, ancho in zip(encabezados, anchos):
@@ -176,7 +176,8 @@ def _seccion_resumen(pdf: FPDF, partidos: list[dict], calibracion: dict | None) 
             str(numero),
             chile,
             et,
-            f"{partido['away']} @ {partido['home']}",
+            partido["home"],
+            partido["away"],
             _corto(pick["equipo"]),
             f"{pick['prob']:.0f}%",
             f"{pick['margen']:+.1f}",
@@ -306,12 +307,12 @@ def _seccion_partido(pdf: FPDF, partido: dict, season: int, lesionados: dict, nu
     pick = mejor_pick_equipo(pronostico)
     chile, et = _hora(partido.get("inicio"))
 
-    pdf.set_font("helvetica", "B", 13)
+    pdf.set_font("helvetica", "B", 11)
     pdf.set_fill_color(*COLOR_NIVEL[pick["nivel"]])
     prioridad = " - prioridad baja" if pick["nivel"] == "PAREJO" else ""
     pdf.cell(
         0, 8,
-        f"{numero}. {partido['away']} @ {partido['home']}  |  {chile} Chile ({et} ET)  |  {ETIQUETA_NIVEL[pick['nivel']]}{prioridad}",
+        f"{numero}. {partido['home']} (LOCAL) vs {partido['away']} (VISITA)  |  {chile} Chile ({et} ET)  |  {ETIQUETA_NIVEL[pick['nivel']]}{prioridad}",
         new_x="LMARGIN", new_y="NEXT", fill=True,
     )
     pdf.ln(1)
@@ -400,6 +401,9 @@ def generar_pdf(
     pdf.cell(0, 12, "Pronósticos NBA de hoy", new_x="LMARGIN", new_y="NEXT")
     pdf.set_font("helvetica", "", 11)
     pdf.cell(0, 8, formatear_fecha(fecha_hoy), new_x="LMARGIN", new_y="NEXT")
+    pdf.set_font("helvetica", "I", 9)
+    pdf.set_font("helvetica", "B", 9)
+    pdf.cell(0, 5, "Partidos y marcadores: siempre el LOCAL primero y la VISITA segundo.", new_x="LMARGIN", new_y="NEXT")
     pdf.set_font("helvetica", "I", 9)
     pdf.cell(0, 5, "Probabilidad: cruza a los dos equipos (local/visita, récord general y últimos 10), ajustada por bajas Out confirmadas.", new_x="LMARGIN", new_y="NEXT")
     pdf.cell(0, 5, "Margen esperado: por cuántos puntos debería ganar el pick. Para hándicap conviene cuando la línea de la casa es menor que ese margen.", new_x="LMARGIN", new_y="NEXT")
