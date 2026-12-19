@@ -1,6 +1,10 @@
 """
-Resumen ejecutivo NBA en PDF, organizado POR PARTIDO: un pick de equipo
-(moneyline + diferencia de puntos/hándicap juntos), los mejores picks de
+Resumen ejecutivo NBA en PDF. Arranca con una tabla resumen de la jornada
+(horario Chile/ET, pick, probabilidad, margen y total esperado, nivel de
+confianza) ordenada por prioridad: primero los picks más probables y al
+final los partidos PAREJOS. Luego la revisión de ayer (pick vs resultado
+real y por qué se acertó o se falló) y después el detalle POR PARTIDO, en
+el mismo orden: un pick de equipo, los mejores picks de
 jugador por indicador (puntos, triples, asistencias, rebotes, doble/
 triple-doble) filtrados por probabilidad real y producción real — no el
 plantel completo — y, para cada baja confirmada, qué aportaba ese
@@ -10,8 +14,8 @@ Es el ÚNICO formato que se manda por Telegram (ver
 enviar_telegram_basquet.py) — ya no se manda un mensaje de texto aparte.
 """
 
-import sqlite3
-from datetime import date
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
 
 from fpdf import FPDF
 
@@ -37,6 +41,16 @@ COLOR_POR_INDICADOR = {
     "Doble-doble": (233, 222, 247),
     "Triple-doble": (247, 222, 237),
 }
+
+ZONA_CHILE = ZoneInfo("America/Santiago")
+ZONA_ET = ZoneInfo("America/New_York")
+
+COLOR_NIVEL = {
+    "ALTA": (198, 239, 206),  # verde: los que más conviene apuntar
+    "MEDIA": (255, 235, 156),  # amarillo
+    "PAREJO": (225, 225, 225),  # gris: prioridad baja, referencia
+}
+ETIQUETA_NIVEL = {"ALTA": "ALTA (mejor)", "MEDIA": "MEDIA", "PAREJO": "PAREJO"}
 
 DIAS_ES = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
 MESES_ES = [
@@ -99,13 +113,143 @@ def _tabla_coloreada_por_indicador(pdf: FPDF, encabezados: list[str], anchos: li
     pdf.ln(3)
 
 
-def _texto_pick_equipo(pick: dict | None) -> str:
-    """Siempre se muestran los dos numeros (moneyline y handicap) del
-    equipo elegido, sea cual sea el que motivo la eleccion - el usuario
-    decide con cual de los dos mercados ir, no hace falta ocultar ninguno."""
-    if pick is None:
-        return "Partido parejo - sin pick de equipo confiable"
-    return f"Pick de equipo: {pick['equipo']} - Moneyline {pick['moneyline']:.0f}% | Hándicap {pick['margen']:+.1f} pts"
+def _hora(inicio: str | None) -> tuple[str, str]:
+    """(hora Chile, hora ET) del inicio del partido."""
+    if not inicio:
+        return "s/h", "s/h"
+    momento = datetime.fromisoformat(inicio)
+    return momento.astimezone(ZONA_CHILE).strftime("%H:%M"), momento.astimezone(ZONA_ET).strftime("%H:%M")
+
+
+def _corto(nombre: str) -> str:
+    return nombre.split()[-1]
+
+
+def _texto_pick_equipo(pick: dict) -> str:
+    return (
+        f"Pick: {pick['equipo']} gana - Probabilidad {pick['prob']:.0f}% | "
+        f"Margen esperado {pick['margen']:+.1f} pts | Nivel {pick['nivel']}"
+    )
+
+
+def _texto_total(pronostico: dict) -> str:
+    totales = pronostico["puntosTotales"]
+    if totales["lean"]:
+        return f"Total esperado {totales['esperado']:.1f} pts -> {totales['lean']} {totales['linea']} (diferencia clara)"
+    return f"Total esperado {totales['esperado']:.1f} pts vs línea {totales['linea']} - sin lean claro de totales"
+
+
+def _texto_numeros(partido: dict) -> str:
+    pron = partido["pronostico"]
+    fh, fa = pron["forma"]["home"], pron["forma"]["away"]
+    return (
+        f"{_corto(partido['home'])} de local: {pron['home']['moneyline']:.0f}% victorias, margen {pron['home']['margen']:+.1f} | "
+        f"{_corto(partido['away'])} de visita: {pron['away']['moneyline']:.0f}%, margen {pron['away']['margen']:+.1f} | "
+        f"Últimos 10: {_corto(partido['home'])} {fh[0]}-{fh[1]}, {_corto(partido['away'])} {fa[0]}-{fa[1]}"
+    )
+
+
+def _tasa(datos: dict | tuple | None) -> str:
+    if not datos:
+        return "s/d"
+    aciertos, partidos = (datos["aciertos"], datos["partidos"]) if isinstance(datos, dict) else datos
+    if not partidos:
+        return "s/d"
+    return f"{100 * aciertos / partidos:.0f}% ({aciertos}/{partidos})"
+
+
+def _seccion_resumen(pdf: FPDF, partidos: list[dict], calibracion: dict | None) -> None:
+    _titulo(pdf, "Resumen de la jornada - ordenado por prioridad")
+    encabezados = ["#", "Chile", "ET", "Partido (visita @ local)", "Pick", "Prob.", "Margen esp.", "Total esp.", "Nivel"]
+    anchos = [9, 16, 14, 72, 38, 17, 24, 41, 42]
+    pdf.set_font("helvetica", "B", 9)
+    pdf.set_fill_color(245, 245, 245)
+    for encabezado, ancho in zip(encabezados, anchos):
+        pdf.cell(ancho, 6.5, encabezado, border=1, fill=True, align="C")
+    pdf.ln()
+
+    for numero, partido in enumerate(partidos, start=1):
+        pick = mejor_pick_equipo(partido["pronostico"])
+        totales = partido["pronostico"]["puntosTotales"]
+        chile, et = _hora(partido.get("inicio"))
+        fila = [
+            str(numero),
+            chile,
+            et,
+            f"{partido['away']} @ {partido['home']}",
+            _corto(pick["equipo"]),
+            f"{pick['prob']:.0f}%",
+            f"{pick['margen']:+.1f}",
+            f"{totales['esperado']:.0f}" + (f" ({totales['lean']})" if totales["lean"] else ""),
+            ETIQUETA_NIVEL[pick["nivel"]],
+        ]
+        pdf.set_fill_color(*COLOR_NIVEL[pick["nivel"]])
+        pdf.set_font("helvetica", "B" if pick["nivel"] == "ALTA" else "", 9)
+        for valor, ancho in zip(fila, anchos):
+            pdf.cell(ancho, 6, valor, border=1, align="C", fill=True)
+        pdf.ln()
+    pdf.ln(2)
+
+    pdf.set_font("helvetica", "I", 8.5)
+    if calibracion and calibracion.get("evaluados"):
+        niveles = calibracion["niveles"]
+        pdf.multi_cell(
+            0, 4.5,
+            f"Cómo le ha ido al modelo esta temporada (cada partido evaluado solo con datos previos, "
+            f"{calibracion['evaluados']} partidos, recalculado hoy con los resultados de ayer): "
+            f"ALTA {_tasa(niveles.get('ALTA'))} | MEDIA {_tasa(niveles.get('MEDIA'))} | "
+            f"PAREJO {_tasa(niveles.get('PAREJO'))} | Totales con lean claro {_tasa(calibracion.get('totales'))}.",
+            new_x="LMARGIN", new_y="NEXT",
+        )
+    pdf.multi_cell(
+        0, 4.5,
+        "Verde = mayor probabilidad de éxito, los que conviene apuntar. Amarillo = señal moderada. "
+        "Gris = PAREJO: prioridad baja, van al final y sirven como referencia, no como apuesta recomendada.",
+        new_x="LMARGIN", new_y="NEXT",
+    )
+    pdf.ln(3)
+
+
+def _seccion_revision(pdf: FPDF, revision: dict | None) -> None:
+    if not revision or not revision["filas"]:
+        return
+    _titulo(pdf, f"Revisión de ayer ({formatear_fecha(revision['fecha'])}): pronóstico vs resultado real")
+
+    por_nivel = " | ".join(f"{nivel} {_tasa(revision['porNivel'][nivel])}" for nivel in ("ALTA", "MEDIA", "PAREJO") if nivel in revision["porNivel"])
+    pdf.set_font("helvetica", "B", 10)
+    pdf.multi_cell(
+        0, 5.5,
+        f"Ganadores: {revision['aciertos']} de {revision['partidos']} ({por_nivel}). "
+        f"Totales con lean claro: {_tasa(revision['totales'])}.",
+        new_x="LMARGIN", new_y="NEXT",
+    )
+    if revision["reconstruido"]:
+        pdf.set_font("helvetica", "I", 8.5)
+        pdf.multi_cell(
+            0, 4.5,
+            "Picks de ayer reconstruidos con los datos previos a esa jornada, sin el ajuste por bajas de ese momento.",
+            new_x="LMARGIN", new_y="NEXT",
+        )
+    pdf.ln(1)
+
+    for fila in revision["filas"]:
+        ok = fila["acierto"]
+        pdf.set_text_color(0, 120, 0) if ok else pdf.set_text_color(190, 0, 0)
+        pdf.set_font("helvetica", "B", 9.5)
+        total = ""
+        if fila["lean"]:
+            total = f" | Total {fila['lean']} -> {fila['totalReal']} {'acierto' if fila['aciertoTotal'] else 'falla'}"
+        pdf.multi_cell(
+            0, 5,
+            f"{'ACIERTO' if ok else 'FALLA'} - {fila['partido']} {fila['marcador']}: pick {_corto(fila['pick'])} "
+            f"({fila['nivel']} {fila['prob']:.0f}%), margen real {fila['margenReal']:+d} vs {fila['margenEsperado']:+.1f} esperado{total}",
+            new_x="LMARGIN", new_y="NEXT",
+        )
+        pdf.set_text_color(0, 0, 0)
+        pdf.set_font("helvetica", "", 8.5)
+        motivos = "; ".join(fila["motivos"]) if fila["motivos"] else "resultado dentro de lo esperado, sin bajas ni actuaciones fuera de lo normal"
+        pdf.multi_cell(0, 4.5, f"   Por qué: {motivos}.", new_x="LMARGIN", new_y="NEXT")
+    pdf.ln(4)
 
 
 def _filas_impacto_bajas(partido: dict, lesionados: dict, season: int) -> list[list[str]]:
@@ -157,13 +301,30 @@ def _lineas_ajuste_bajas(partido: dict) -> list[str]:
     return lineas
 
 
-def _seccion_partido(pdf: FPDF, partido: dict, season: int, lesionados: dict) -> None:
+def _seccion_partido(pdf: FPDF, partido: dict, season: int, lesionados: dict, numero: int) -> None:
     pronostico = partido["pronostico"]
+    pick = mejor_pick_equipo(pronostico)
+    chile, et = _hora(partido.get("inicio"))
 
-    _titulo(pdf, f"{partido['home']} vs {partido['away']}")
+    pdf.set_font("helvetica", "B", 13)
+    pdf.set_fill_color(*COLOR_NIVEL[pick["nivel"]])
+    prioridad = " - prioridad baja" if pick["nivel"] == "PAREJO" else ""
+    pdf.cell(
+        0, 8,
+        f"{numero}. {partido['away']} @ {partido['home']}  |  {chile} Chile ({et} ET)  |  {ETIQUETA_NIVEL[pick['nivel']]}{prioridad}",
+        new_x="LMARGIN", new_y="NEXT", fill=True,
+    )
+    pdf.ln(1)
 
     pdf.set_font("helvetica", "B", 11)
-    pdf.cell(0, 7, _texto_pick_equipo(mejor_pick_equipo(pronostico)), new_x="LMARGIN", new_y="NEXT")
+    pdf.cell(0, 6.5, _texto_pick_equipo(pick), new_x="LMARGIN", new_y="NEXT")
+    pdf.set_font("helvetica", "", 9)
+    pdf.cell(0, 5, _texto_total(pronostico), new_x="LMARGIN", new_y="NEXT")
+    pdf.cell(0, 5, _texto_numeros(partido), new_x="LMARGIN", new_y="NEXT")
+    if "probLocalBase" in pronostico:
+        base = pronostico["probLocalBase"]
+        base_pick = base if pick["lado"] == "home" else 1 - base
+        pdf.cell(0, 5, f"Sin considerar las bajas, la probabilidad del pick era {100 * base_pick:.0f}%.", new_x="LMARGIN", new_y="NEXT")
     for linea in _lineas_ajuste_bajas(partido):
         pdf.set_font("helvetica", "I", 9)
         pdf.multi_cell(0, 5, linea, new_x="LMARGIN", new_y="NEXT")
@@ -222,7 +383,15 @@ def _seccion_partido(pdf: FPDF, partido: dict, season: int, lesionados: dict) ->
     pdf.ln(4)
 
 
-def generar_pdf(ruta: str, partidos: list[dict], fecha_hoy: str, lesionados: dict, season: int) -> str:
+def generar_pdf(
+    ruta: str,
+    partidos: list[dict],
+    fecha_hoy: str,
+    lesionados: dict,
+    season: int,
+    calibracion: dict | None = None,
+    revision: dict | None = None,
+) -> str:
     pdf = ReportePDF(orientation="L", unit="mm", format="A4")
     pdf.set_margin(12)
     pdf.add_page()
@@ -232,19 +401,25 @@ def generar_pdf(ruta: str, partidos: list[dict], fecha_hoy: str, lesionados: dic
     pdf.set_font("helvetica", "", 11)
     pdf.cell(0, 8, formatear_fecha(fecha_hoy), new_x="LMARGIN", new_y="NEXT")
     pdf.set_font("helvetica", "I", 9)
-    pdf.cell(0, 6, "Hándicap +/-: puntos que el equipo puede ganar o perder por margen y seguir cubriendo (ej. +8.5 = cubre perdiendo por 8 o menos).", new_x="LMARGIN", new_y="NEXT")
-    pdf.cell(0, 6, "DD/TD considera puntos + rebotes + asistencias (sin robos/tapones, no disponibles en esta fuente).", new_x="LMARGIN", new_y="NEXT")
-    pdf.cell(0, 6, "Out = confirmado afuera (excluido de los picks). Day-To-Day = podria jugar, aparece marcado junto al nombre.", new_x="LMARGIN", new_y="NEXT")
-    pdf.ln(4)
+    pdf.cell(0, 5, "Probabilidad: cruza a los dos equipos (local/visita, récord general y últimos 10), ajustada por bajas Out confirmadas.", new_x="LMARGIN", new_y="NEXT")
+    pdf.cell(0, 5, "Margen esperado: por cuántos puntos debería ganar el pick. Para hándicap conviene cuando la línea de la casa es menor que ese margen.", new_x="LMARGIN", new_y="NEXT")
+    pdf.cell(0, 5, "Out = confirmado afuera (excluido de los picks). Day-To-Day = podría jugar, aparece marcado junto al nombre. DD/TD = puntos + rebotes + asistencias.", new_x="LMARGIN", new_y="NEXT")
+    pdf.ln(3)
 
     if not partidos:
         pdf.set_font("helvetica", "", 11)
-        pdf.cell(0, 8, "No encontramos partidos NBA con datos suficientes para hoy.")
+        pdf.cell(0, 8, "No encontramos partidos NBA con datos suficientes para hoy.", new_x="LMARGIN", new_y="NEXT")
+        pdf.ln(4)
+        _seccion_revision(pdf, revision)
         pdf.output(ruta)
         return ruta
 
-    for partido in partidos:
-        _seccion_partido(pdf, partido, season, lesionados)
+    _seccion_resumen(pdf, partidos, calibracion)
+    _seccion_revision(pdf, revision)
+
+    pdf.add_page()
+    for numero, partido in enumerate(partidos, start=1):
+        _seccion_partido(pdf, partido, season, lesionados, numero)
 
     pdf.output(ruta)
     return ruta

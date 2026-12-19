@@ -1,8 +1,10 @@
 """
 Motor estadístico de equipos NBA: perfil general/local/visita (moneyline,
-puntos a favor/en contra) y % de partidos sobre una línea de puntos totales.
-Se calcula 100% desde nba_games (apuestas.db); lo reutiliza
-enviar_telegram_basquet.py para armar el reporte nocturno.
+puntos a favor/en contra) y el pronóstico de partido, que cruza a los dos
+equipos con modelo_nba.py (probabilidad, margen esperado, total esperado y
+nivel de confianza). Solo temporada regular: la pretemporada no cuenta.
+
+Lo reutiliza enviar_telegram_basquet.py para armar el reporte nocturno.
 
 Ejecutar manualmente para ver un reporte de candidatos por consola:
     python analizar_basquet.py
@@ -10,11 +12,19 @@ Ejecutar manualmente para ver un reporte de candidatos por consola:
 
 import sqlite3
 
+from modelo_nba import (
+    LINEA_PUNTOS_TOTALES,
+    SIGMA_POR_DEFECTO,
+    HistorialLiga,
+    inicio_temporada_regular,
+    lean_total,
+    nivel_confianza,
+    partidos_terminados,
+    probabilidad_local,
+)
+
 MIN_PARTIDOS_PERFIL = 10  # muestra mínima para confiar en un % (home o away)
-LINEA_PUNTOS_TOTALES = 220.5  # línea de referencia para "más de N puntos" entre ambos equipos
-UMBRAL_CANDIDATO = 65.0  # % mínimo (win rate u over rate) para aparecer en el reporte
-UMBRAL_MONEYLINE_CONFIABLE = 55.0  # bajo esto, ningún equipo es un favorito real para apostar moneyline
-MARGEN_MINIMO_CONFIABLE = 1.0  # diferencia de puntos bajo esto no es una señal real (partido parejo)
+UMBRAL_CANDIDATO = 65.0  # % mínimo (win rate) para aparecer en el reporte de consola
 
 
 def _resumen_splits(partidos: list[dict]) -> dict | None:
@@ -39,7 +49,7 @@ def _resumen_splits(partidos: list[dict]) -> dict | None:
     }
 
 
-def perfil_equipo_nba(team_id: int, season: int) -> dict | None:
+def perfil_equipo_nba(team_id: int, season: str) -> dict | None:
     conn = sqlite3.connect("apuestas.db")
     cursor = conn.cursor()
 
@@ -55,9 +65,10 @@ def perfil_equipo_nba(team_id: int, season: int) -> dict | None:
         FROM nba_games
         WHERE season = ? AND (home_team_id = ? OR away_team_id = ?)
           AND home_points IS NOT NULL AND away_points IS NOT NULL
+          AND date >= ?
         ORDER BY date ASC
         """,
-        (season, team_id, team_id),
+        (season, team_id, team_id, inicio_temporada_regular(season)),
     )
     partidos_db = cursor.fetchall()
     conn.close()
@@ -81,59 +92,70 @@ def perfil_equipo_nba(team_id: int, season: int) -> dict | None:
     }
 
 
-def pronostico_partido(home_id: int, away_id: int, season: int) -> dict | None:
-    """Moneyline y diferencia de puntos promedio (+/-) de CADA equipo en su
-    rol (local/visita), más puntos totales (over/under la línea), para un
-    partido puntual. Se muestran los dos equipos siempre — no se elige un
-    "favorito" único — para que se pueda evaluar la apuesta de cualquiera
-    de los dos lados. None solo si a alguno de los dos equipos no tiene
-    ningún partido en su rol; si tiene menos de MIN_PARTIDOS_PERFIL se
-    calcula igual y se marca "muestraChica" para avisarlo en el reporte."""
+def pronostico_partido(
+    home_id: int,
+    away_id: int,
+    season: str,
+    historial: HistorialLiga | None = None,
+    sigma: float = SIGMA_POR_DEFECTO,
+) -> dict | None:
+    """Pronóstico de un partido. Mantiene los números por rol de cada
+    equipo (home/away: % de victorias y margen en su rol, informativos y
+    usados por el ajuste de bajas) y agrega lo que decide el pick:
+    margenLocal, probLocal, totalEsperado. None si a algún equipo le falta
+    historia. `historial` se puede pasar ya armado para no releer la base
+    en cada partido."""
     perfil_home = perfil_equipo_nba(home_id, season)
     perfil_away = perfil_equipo_nba(away_id, season)
     if perfil_home is None or perfil_away is None:
         return None
-
     casa, visita = perfil_home["home"], perfil_away["away"]
     if casa is None or visita is None:
         return None
-    muestra_chica = casa["played"] < MIN_PARTIDOS_PERFIL or visita["played"] < MIN_PARTIDOS_PERFIL
 
-    puntos_total_pct = round((casa["overTotalPct"] + visita["overTotalPct"]) / 2, 1)
+    historial = historial or HistorialLiga.desde_partidos(partidos_terminados(season))
+    calculo = historial.margen_y_total(home_id, away_id)
+    if calculo is None:
+        return None
 
     return {
         "home": {"nombre": perfil_home["teamName"], "moneyline": casa["winPct"], "margen": casa["pointsDiffAvg"]},
         "away": {"nombre": perfil_away["teamName"], "moneyline": visita["winPct"], "margen": visita["pointsDiffAvg"]},
-        "puntosTotales": {"linea": LINEA_PUNTOS_TOTALES, "overPct": puntos_total_pct},
+        "margenLocal": calculo["margenLocal"],
+        "probLocal": round(probabilidad_local(calculo["margenLocal"], sigma), 3),
+        "sigma": sigma,
+        "detalleModelo": calculo["detalle"],
+        "forma": {"home": historial.forma(home_id), "away": historial.forma(away_id)},
+        "puntosTotales": {
+            "linea": LINEA_PUNTOS_TOTALES,
+            "esperado": calculo["totalEsperado"],
+            "lean": lean_total(calculo["totalEsperado"]),
+        },
         "muestra": {"home": casa["played"], "away": visita["played"]},
-        "muestraChica": muestra_chica,
+        "muestraChica": casa["played"] < MIN_PARTIDOS_PERFIL or visita["played"] < MIN_PARTIDOS_PERFIL,
     }
 
 
-def mejor_pick_equipo(pronostico: dict) -> dict | None:
-    """Decisión de analista: UN equipo recomendado por partido, con AMBOS
-    números siempre (moneyline y diferencia de puntos/hándicap) — no solo
-    el que motivó la elección. "tipo" indica cuál de los dos fue el
-    criterio: si algún equipo es favorito real (moneyline >=
-    UMBRAL_MONEYLINE_CONFIABLE) se prioriza esa lectura; si el partido
-    está parejo (ningún equipo llega al umbral) se elige por la diferencia
-    de puntos del más competitivo de los dos. None si ni el moneyline ni
-    el margen dan una señal real (partido ~parejo en todo sentido)."""
-    home, away = pronostico["home"], pronostico["away"]
-    mejor_moneyline = home if home["moneyline"] >= away["moneyline"] else away
-
-    if mejor_moneyline["moneyline"] >= UMBRAL_MONEYLINE_CONFIABLE:
-        elegido, tipo = mejor_moneyline, "moneyline"
-    else:
-        elegido = home if home["margen"] >= away["margen"] else away
-        tipo = "margen"
-        if abs(elegido["margen"]) < MARGEN_MINIMO_CONFIABLE:
-            return None
-
-    return {"tipo": tipo, "equipo": elegido["nombre"], "moneyline": elegido["moneyline"], "margen": elegido["margen"]}
+def mejor_pick_equipo(pronostico: dict) -> dict:
+    """UN equipo por partido: el que el modelo ve ganador, con su
+    probabilidad, margen esperado (desde su lado) y nivel de confianza.
+    Siempre hay pick; si es PAREJO el reporte lo deja al final como
+    referencia, no como apuesta recomendada."""
+    prob_local = pronostico["probLocal"]
+    lado = "home" if prob_local >= 0.5 else "away"
+    prob = prob_local if lado == "home" else 1 - prob_local
+    margen = pronostico["margenLocal"] if lado == "home" else -pronostico["margenLocal"]
+    return {
+        "lado": lado,
+        "equipo": pronostico[lado]["nombre"],
+        "prob": round(prob * 100, 1),
+        "margen": round(margen, 1),
+        "nivel": nivel_confianza(prob),
+        "moneyline": pronostico[lado]["moneyline"],
+    }
 
 
-def analizar_candidatos_moneyline(season: int) -> None:
+def analizar_candidatos_moneyline(season: str) -> None:
     conn = sqlite3.connect("apuestas.db")
     equipos = conn.execute("SELECT id FROM nba_teams").fetchall()
     conn.close()

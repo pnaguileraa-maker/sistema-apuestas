@@ -23,6 +23,7 @@ tabla de bajas del PDF.
 import sqlite3
 
 from analizar_jugadores_basquet import _resolver_jugador_id
+from modelo_nba import inicio_temporada_regular, probabilidad_local
 
 MIN_PARTIDOS_JUGADOR_FIGURA = 5  # partidos jugados para evaluar si es figura
 PROMEDIO_PUNTOS_FIGURA = 15.0  # sobre esto es figura sí o sí
@@ -45,12 +46,12 @@ def _anotadores_del_equipo(team_id: int, season: int) -> list[dict]:
         FROM nba_player_game_stats s
         JOIN nba_games g ON g.id = s.game_id
         JOIN nba_players p ON p.id = s.player_id
-        WHERE g.season = ? AND s.team_id = ?
+        WHERE g.season = ? AND s.team_id = ? AND g.date >= ?
         GROUP BY s.player_id
         HAVING COUNT(*) >= ?
         ORDER BY AVG(s.points) DESC
         """,
-        (season, team_id, MIN_PARTIDOS_JUGADOR_FIGURA),
+        (season, team_id, inicio_temporada_regular(season), MIN_PARTIDOS_JUGADOR_FIGURA),
     ).fetchall()
     conn.close()
     return [{"id": f[0], "nombre": f[1], "puntos": round(f[2], 1), "jugados": f[3]} for f in filas]
@@ -84,8 +85,9 @@ def _rendimiento_con_y_sin(team_id: int, jugador_ids: set[int], season: int) -> 
         SELECT id, home_team_id, home_points, away_points
         FROM nba_games
         WHERE season = ? AND (home_team_id = ? OR away_team_id = ?) AND home_points IS NOT NULL
+          AND date >= ?
         """,
-        (season, team_id, team_id),
+        (season, team_id, team_id, inicio_temporada_regular(season)),
     ).fetchall()
     marcadores = ",".join("?" * len(jugador_ids))
     jugaron = {
@@ -141,5 +143,15 @@ def ajustar_pronostico_por_bajas(partido: dict, lesionados: dict, season: int) -
             lado_pron["moneyline"] = round(min(100.0, max(0.0, lado_pron["moneyline"] + delta_ml)), 1)
             lado_pron["margen"] = round(lado_pron["margen"] + delta_margen, 1)
             detalle.update({"ajustado": True, "deltaMoneyline": round(delta_ml, 1), "deltaMargen": round(delta_margen, 1)})
+
+            # El pick lo decide el margen esperado del cruce (modelo_nba):
+            # el efecto de la baja se le suma al local o se le resta si es
+            # de la visita, y se recalcula la probabilidad.
+            if "margenLocal" in pronostico:
+                pronostico.setdefault("margenLocalBase", pronostico["margenLocal"])
+                pronostico.setdefault("probLocalBase", pronostico["probLocal"])
+                signo = 1 if lado == "home" else -1
+                pronostico["margenLocal"] = round(pronostico["margenLocal"] + signo * delta_margen, 1)
+                pronostico["probLocal"] = round(probabilidad_local(pronostico["margenLocal"], pronostico["sigma"]), 3)
 
         pronostico["bajas"][lado] = detalle

@@ -17,8 +17,8 @@ from lesionados_nba import MAPEO_NOMBRES_ESPN
 ESPN_SCOREBOARD_URL = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard"
 
 
-def partidos_espn_del_dia(fecha_et: str) -> list[tuple[str, str]]:
-    """[(local, visita)] con los nombres de nba_teams.name, de los partidos
+def partidos_espn_del_dia(fecha_et: str) -> list[tuple[str, str, str | None]]:
+    """[(local, visita, inicio ISO UTC)] con los nombres de nba_teams.name, de los partidos
     que ESPN lista para `fecha_et` (YYYY-MM-DD, fecha oficial NBA en hora
     del Este) y que aún no empiezan. Lista vacía si ESPN no responde: el
     respaldo no debe frenar el reporte."""
@@ -49,5 +49,5 @@ def partidos_espn_del_dia(fecha_et: str) -> list[tuple[str, str]]:
             nombre = competidor["team"]["displayName"]
             equipos[competidor["homeAway"]] = MAPEO_NOMBRES_ESPN.get(nombre, nombre)
         if "home" in equipos and "away" in equipos:
-            partidos.append((equipos["home"], equipos["away"]))
+            partidos.append((equipos["home"], equipos["away"], evento.get("date")))
     return partidos
