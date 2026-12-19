@@ -1,9 +1,9 @@
-name: Prueba PDF NBA (sin Telegram)
+name: Sonda injury report NBA
 on:
   push:
     branches: [mejora-modelo-nba]
 jobs:
-  prueba:
+  sonda:
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -12,12 +12,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -r requirements.txt
-      - run: python herramientas/probar_reporte_nba.py
+      - run: pip install requests pypdf
+      - run: python herramientas/sonda_injury.py > salida_sonda.txt 2>&1 || true
       - run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git checkout -- apuestas.db
-          git add -f salida/reporte_prueba.pdf
-          git commit -m "test: PDF de prueba"
-          git push
+          git add -f salida_sonda.txt && git commit -m "test: sonda" && git push
