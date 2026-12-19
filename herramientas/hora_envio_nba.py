@@ -2,7 +2,7 @@
 Decide a qué hora LANZAR el workflow del reporte NBA de hoy, según el
 primer partido: HORAS_ANTES_PRIMER_PARTIDO antes del primero. El workflow
 después espera solo (esperar_injury_report_nba.py) a que el injury report
-oficial de la NBA esté completo y recién ahí manda el reporte; si a 30 min
+oficial de la NBA esté completo y recién ahí manda el reporte; si a 50 min
 del primer partido sigue incompleto, lo manda igual con aviso.
 
 Lo usa la tarea programada de la mañana para agendar el lanzamiento.

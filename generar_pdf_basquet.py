@@ -417,7 +417,7 @@ def generar_pdf(
         pdf.set_text_color(190, 0, 0)
         pdf.multi_cell(
             0, 5,
-            f"ATENCIÓN: a 30 min del primer partido el injury report oficial seguía incompleto. Faltaban: {pendientes}. "
+            f"ATENCIÓN: a 50 min del primer partido el injury report oficial seguía incompleto. Faltaban: {pendientes}. "
             "Las bajas de esos equipos pueden no estar reflejadas.",
             new_x="LMARGIN", new_y="NEXT",
         )

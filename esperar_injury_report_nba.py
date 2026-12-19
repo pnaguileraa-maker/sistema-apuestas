@@ -11,7 +11,7 @@ Comportamiento (se corre en el workflow antes de actualizar datos y enviar):
 - Revisa la última versión cada INTERVALO_MINUTOS.
 - Apenas está completo, termina y deja en $GITHUB_ENV la versión usada
   (INJURY_REPORT_VERSION, ej. "2:45 PM ET").
-- Si a MINUTOS_LIMITE_ANTES del primer partido aún falta algún equipo (o el
+- Si a MINUTOS_LIMITE_ANTES (50 min) del primer partido aún falta algún equipo (o el
   sitio no responde), termina igual para que el reporte no llegue tarde, y
   deja en INJURY_REPORT_PENDIENTES los equipos que faltaban.
 
@@ -36,7 +36,9 @@ PATRON_PDF = re.compile(
     r"https://ak-static\.cms\.nba\.com/referee/injury/Injury-Report_(\d{4}-\d{2}-\d{2})_(\d{2})_(\d{2})(AM|PM)\.pdf"
 )
 INTERVALO_MINUTOS = 5
-MINUTOS_LIMITE_ANTES = 30
+# 50 min de límite + ~4 min de armado = reporte en Telegram ~45 min antes
+# del primer partido, con tiempo para apostar.
+MINUTOS_LIMITE_ANTES = 50
 HEADERS = {"User-Agent": "Mozilla/5.0"}
 
 

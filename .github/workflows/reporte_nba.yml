@@ -37,7 +37,8 @@ jobs:
         run: pip install -r requirements.txt
 
       # Espera a que todos los equipos que juegan hoy hayan enviado su parte
-      # al injury report oficial de la NBA (o a 30 min del primer partido).
+      # al injury report oficial de la NBA (o a 50 min del primer partido, para
+      # que el reporte llegue ~45 min antes y alcance a apostarse).
       - name: Esperar el injury report oficial de la NBA
         if: steps.control.outputs.enviar == 'true'
         run: python esperar_injury_report_nba.py
