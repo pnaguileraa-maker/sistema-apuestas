@@ -5,6 +5,8 @@ on:
 jobs:
   prueba:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -12,7 +14,10 @@ jobs:
           python-version: "3.12"
       - run: pip install -r requirements.txt
       - run: python herramientas/probar_reporte_nba.py
-      - uses: actions/upload-artifact@v4
-        with:
-          name: reporte-prueba
-          path: salida/reporte_prueba.pdf
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git checkout -- apuestas.db
+          git add -f salida/reporte_prueba.pdf
+          git commit -m "test: PDF de prueba"
+          git push
